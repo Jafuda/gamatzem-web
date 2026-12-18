@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gamatzem</title>
+<style>
+  html,body{margin:0;height:100%;background:#E6E6E6;overflow:hidden}
+  canvas{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+const PAL = {"bg": "#E6E6E6", "ink": "#111111", "corner": "#4A4A4A", "soft": "#777777", "rule": "#C2C2C2", "spectrum": ["#D4003E", "#E86A00", "#D9A800", "#4FA800", "#00927C", "#0070C8", "#5A3FD4", "#A800A8"], "pulse": "#D4003E"};
+
+// ---------- PRNG determinista sembrat per la data ----------
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const ara = new Date();
+const SEED = ara.getFullYear()*10000 + (ara.getMonth()+1)*100 + ara.getDate();
+const rnd = mulberry32(SEED);
+
+// ---------- canvas ----------
+let EST = null;
+function carregaEstat(){
+  fetch("estat.json", {cache:"no-store"})
+    .then(r => r.ok ? r.json() : null)
+    .then(j => { if(j && typeof j === "object"){ EST = j; if(typeof W !== "undefined") drawStatic(); } })
+    .catch(()=>{});
+}
+setInterval(carregaEstat, 300000);
+
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+let W,H,CX,CY,R,DPR, staticLayer;
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio||1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W*DPR; cv.height = H*DPR;
+  cv.style.width = W + "px"; cv.style.height = H + "px";
+  CX = W/2; CY = H/2;
+  R = Math.min(W,H)*0.35;
+  drawStatic();
+}
+
+// ---------- definició determinista dels nodes ----------
+const MAXN = 108;
+const BANDS = [0.34, 0.58, 0.84];
+const nodes = [];
+for(let i=0;i<MAXN;i++){
+  const b = BANDS[Math.floor(rnd()*BANDS.length)];
+  nodes.push({
+    rf: b + (rnd()-0.5)*0.16,          // fracció de R
+    a0: rnd()*Math.PI*2,               // angle inicial
+    va: (rnd()-0.5)*0.009,             // deriva angular (rad/s)
+    wA: 0.006+rnd()*0.012,             // amplitud d'oscil·lació radial
+    wF: 0.05+rnd()*0.1,                // freqüència
+    wP: rnd()*Math.PI*2,               // fase
+    ci: Math.floor(rnd()*PAL.spectrum.length),
+    born: -1, heat: 0, x:0, y:0
+  });
+}
+// ordre de naixement barrejat deterministament
+const ordre = nodes.map((_,i)=>i);
+for(let i=ordre.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[ordre[i],ordre[j]]=[ordre[j],ordre[i]];}
+
+function targetN(){
+  const h = ara.getHours() + ara.getMinutes()/60;   // fixat a càrrega; creix amb reloads durant el dia
+  return Math.min(MAXN, Math.round(26 + h*3.4));
+}
+
+// ---------- capa estàtica: el cosmograma ----------
+const ETIQ = [["càrrega","carrega"],["pch_cannonlake","pch"],["x86_pkg_temp","pkg"],["nvme","nvme"],["àudio","audio"],["vídeo","video"],["temps de servei","temps"],["xarxa","xarxa"]];
+const etiqAng = ETIQ.map(()=>rnd()*Math.PI*2);
+
+function drawStatic(){
+  staticLayer = document.createElement("canvas");
+  staticLayer.width = W*DPR; staticLayer.height = H*DPR;
+  const s = staticLayer.getContext("2d");
+  s.scale(DPR,DPR);
+  s.translate(CX,CY);
+  s.lineWidth = 0.6;
+  s.strokeStyle = PAL.rule;
+  // anells
+  for(const f of [0.24,0.46,0.70,1.0]){
+    s.beginPath(); s.arc(0,0,R*f,0,Math.PI*2); s.stroke();
+  }
+  // anell puntejat
+  s.save(); s.setLineDash([1,5]);
+  s.beginPath(); s.arc(0,0,R*0.92,0,Math.PI*2); s.stroke();
+  s.restore();
+  // marques de graus a l'anell exterior
+  s.strokeStyle = PAL.soft;
+  for(let d=0; d<360; d+=6){
+    const a = d*Math.PI/180, long = (d%30===0)?8:3.5;
+    s.beginPath();
+    s.moveTo(Math.cos(a)*R, Math.sin(a)*R);
+    s.lineTo(Math.cos(a)*(R+long), Math.sin(a)*(R+long));
+    s.stroke();
+  }
+  // creu central
+  s.beginPath();
+  s.moveTo(-5,0); s.lineTo(5,0); s.moveTo(0,-5); s.lineTo(0,5);
+  s.stroke();
+  // etiquetes radials (ganxos per a l'estat futur de la màquina)
+  s.fillStyle = PAL.soft;
+  s.font = (W < 620 ? "8px" : "9px") + " ui-monospace, Menlo, monospace";
+  const margeV = (W < 620) ? 16 : 46;
+  const hiCap = (t,a) => {
+    if(!t) return false;
+    const abast = R + 14 + s.measureText(t).width;
+    return Math.abs(Math.cos(a))*abast <= W/2 - 10 && Math.abs(Math.sin(a))*abast <= H/2 - margeV;
+  };
+  const ambDades = !!EST;
+  const plenes = ETIQ.map(et => (ambDades && EST[et[1]]) ? et[0] + "  " + EST[et[1]] : "");
+  const curtes = ETIQ.map(et => (ambDades && EST[et[1]]) || "");
+  const mode = plenes.every((t,i) => !t || hiCap(t, etiqAng[i])) ? plenes : curtes;
+  ETIQ.forEach((et,i)=>{
+    const t = mode[i];
+    const a = etiqAng[i];
+    if(!hiCap(t,a)) return;
+    s.save();
+    s.rotate(a);
+    s.translate(R+14,0);
+    if(Math.cos(a)<0){ s.rotate(Math.PI); s.textAlign="right"; } else { s.textAlign="left"; }
+    s.fillText(t,0,3);
+    s.restore();
+    // tija
+    s.beginPath();
+    s.moveTo(Math.cos(a)*(R+8),Math.sin(a)*(R+8));
+    s.lineTo(Math.cos(a)*(R+12),Math.sin(a)*(R+12));
+    s.stroke();
+  });
+  // anotacions de cantonada
+  s.setTransform(DPR,0,0,DPR,0,0);
+  if(W >= 620){
+    s.fillStyle = PAL.ink;
+    s.font = "10px ui-monospace, Menlo, monospace";
+    s.fillText("GAMATZEM", 16, 24);
+    s.fillStyle = PAL.corner;
+    s.textAlign = "right";
+    s.fillText("ARSENAL DE CULTURA CONTEMPOR\u00c0NIA", W-16, 24);
+    s.textAlign = "left";
+    s.fillText("llavor "+SEED.toString(16), 16, H-14);
+  }
+}
+
+// ---------- arestes ----------
+let edges = [];
+function rebuildEdges(n){
+  edges = [];
+  const deg = new Array(n).fill(0);
+  const lim = R*0.30;
+  for(let i=0;i<n;i++){
+    for(let j=i+1;j<n;j++){
+      if(deg[i]>=4||deg[j]>=4) continue;
+      const A=nodes[ordre[i]], B=nodes[ordre[j]];
+      const dx=A.x-B.x, dy=A.y-B.y;
+      if(dx*dx+dy*dy < lim*lim){
+        edges.push({a:ordre[i], b:ordre[j], ph: Math.random()*Math.PI*2});
+        deg[i]++; deg[j]++;
+      }
+    }
+  }
+}
+
+// ---------- polsos ----------
+let pulses = [];
+function fire(fromIdx, depth){
+  if(depth>4) return;
+  const cand = edges.filter(e=>e.a===fromIdx||e.b===fromIdx);
+  if(!cand.length) return;
+  const e = cand[Math.floor(Math.random()*cand.length)];
+  pulses.push({e, t:0, rev: e.b===fromIdx, depth});
+}
+
+// ---------- bucle ----------
+let last = 0, frame = 0, visN = 0;
+function loop(ts){
+  requestAnimationFrame(loop);
+  if(ts - last < 33) return;          // ~30 fps
+  const dt = Math.min((ts-last)/1000, 0.1);
+  last = ts;
+  frame++;
+  const T = ts/1000;
+
+  // posicions
+  const tN = targetN();
+  if(visN < tN && frame % 2 === 0){ nodes[ordre[visN]].born = T; visN++; }
+  for(let i=0;i<visN;i++){
+    const n = nodes[ordre[i]];
+    const a = n.a0 + n.va*T;
+    const rf = n.rf + n.wA*Math.sin(n.wF*T + n.wP);
+    n.x = Math.cos(a)*R*rf; n.y = Math.sin(a)*R*rf;
+    n.heat *= Math.pow(0.25, dt);
+  }
+  if(frame % 45 === 1) rebuildEdges(visN);
+  const taxa = (EST && typeof EST.load === "number") ? Math.min(3, 0.6 + EST.load*1.8) : 1;
+  if(Math.random() < dt*taxa/1.4 && visN>0) fire(ordre[Math.floor(Math.random()*visN)], 0);
+
+  // dibuix
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.fillStyle = PAL.bg;
+  ctx.fillRect(0,0,W,H);
+  ctx.drawImage(staticLayer,0,0,W,H);
+  ctx.translate(CX,CY);
+
+  // arestes (la temperatura marca el ritme de la respiració)
+  const ritme = (EST && typeof EST.temp === "number") ? Math.min(1.8, Math.max(0.6, 0.6 + (EST.temp-35)/30)) : 1;
+  for(const e of edges){
+    const A=nodes[e.a], B=nodes[e.b];
+    e.ph += dt*0.25*ritme;
+    const al = 0.14 + 0.15*(0.5+0.5*Math.sin(e.ph));
+    ctx.strokeStyle = PAL.spectrum[(e.a+e.b)%PAL.spectrum.length];
+    ctx.globalAlpha = al;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.moveTo(A.x,A.y); ctx.lineTo(B.x,B.y); ctx.stroke();
+  }
+
+  // polsos
+  const next = [];
+  for(const p of pulses){
+    p.t += dt*0.9;
+    const A = nodes[p.rev?p.e.b:p.e.a], B = nodes[p.rev?p.e.a:p.e.b];
+    if(p.t >= 1){
+      B.heat = 1;
+      if(Math.random()<0.75) fire(p.rev?p.e.a:p.e.b, p.depth+1);
+      continue;
+    }
+    next.push(p);
+    const x = A.x+(B.x-A.x)*p.t, y = A.y+(B.y-A.y)*p.t;
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = PAL.spectrum[(p.e.a+p.e.b)%PAL.spectrum.length];
+    ctx.beginPath(); ctx.arc(x,y,2.3,0,Math.PI*2); ctx.fill();
+    // estela sobre l'aresta
+    ctx.globalAlpha = 0.35;
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(A.x,A.y); ctx.lineTo(x,y); ctx.stroke();
+  }
+  pulses = next;
+
+  // nodes
+  for(let i=0;i<visN;i++){
+    const n = nodes[ordre[i]];
+    const age = Math.min((T-n.born)/2, 1);
+    const r = (2.0 + 1.7*(n.rf<0.5?1:0.6)) * age;
+    ctx.globalAlpha = 0.85*age;
+    ctx.fillStyle = PAL.spectrum[n.ci];
+    ctx.beginPath(); ctx.arc(n.x,n.y,r,0,Math.PI*2); ctx.fill();
+    if(n.heat>0.02){
+      ctx.globalAlpha = n.heat*0.8;
+      ctx.strokeStyle = PAL.pulse;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.arc(n.x,n.y,r+2.5+3*(1-n.heat),0,Math.PI*2); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // comptador viu
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  if(W >= 620){
+    ctx.fillStyle = PAL.corner;
+    ctx.font = "10px ui-monospace, Menlo, monospace";
+    ctx.textAlign = "right";
+    ctx.fillText(visN+(visN===1?" node":" nodes")+" \u00b7 "+edges.length+(edges.length===1?" aresta":" arestes"), W-16, H-14);
+    ctx.textAlign = "left";
+  }
+}
+
+window.addEventListener("resize", resize);
+resize();
+carregaEstat();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
