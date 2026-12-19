@@ -7,10 +7,12 @@
 <style>
   html,body{margin:0;height:100%;background:#E6E6E6;overflow:hidden}
   canvas{display:block;width:100vw;height:100vh}
+  #correu{position:fixed;left:0;top:0;display:block;cursor:pointer}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<a id="correu" href="mailto:felix@gamatzem.net"></a>
 <script>
 "use strict";
 const PAL = {"bg": "#E6E6E6", "ink": "#111111", "corner": "#4A4A4A", "soft": "#777777", "rule": "#C2C2C2", "spectrum": ["#D4003E", "#E86A00", "#D9A800", "#4FA800", "#00927C", "#0070C8", "#5A3FD4", "#A800A8"], "pulse": "#D4003E"};
@@ -23,6 +25,7 @@ const rnd = mulberry32(SEED);
 
 // ---------- canvas ----------
 let EST = null;
+let correuHover = false;
 function carregaEstat(){
   fetch("estat.json", {cache:"no-store"})
     .then(r => r.ok ? r.json() : null)
@@ -74,6 +77,8 @@ function targetN(){
 // ---------- capa estàtica: el cosmograma ----------
 const ETIQ = [["càrrega","carrega"],["pch_cannonlake","pch"],["x86_pkg_temp","pkg"],["nvme","nvme"],["àudio","audio"],["vídeo","video"],["temps de servei","temps"],["xarxa","xarxa"]];
 const etiqAng = ETIQ.map(()=>rnd()*Math.PI*2);
+const correuAng = rnd()*Math.PI*2;
+const CORREU = "felix@gamatzem.net";
 
 function drawStatic(){
   staticLayer = document.createElement("canvas");
@@ -116,7 +121,8 @@ function drawStatic(){
   const ambDades = !!EST;
   const plenes = ETIQ.map(et => (ambDades && EST[et[1]]) ? et[0] + "  " + EST[et[1]] : "");
   const curtes = ETIQ.map(et => (ambDades && EST[et[1]]) || "");
-  const mode = plenes.every((t,i) => !t || hiCap(t, etiqAng[i])) ? plenes : curtes;
+  const totPle = plenes.every((t,i) => !t || hiCap(t, etiqAng[i])) && hiCap(CORREU, correuAng);
+  const mode = totPle ? plenes : curtes;
   ETIQ.forEach((et,i)=>{
     const t = mode[i];
     const a = etiqAng[i];
@@ -133,6 +139,25 @@ function drawStatic(){
     s.lineTo(Math.cos(a)*(R+12),Math.sin(a)*(R+12));
     s.stroke();
   });
+  // marcador de contacte: dibuixat al canvas, identic a les altres etiquetes
+  const tC = totPle ? CORREU : "@";
+  s.save();
+  s.fillStyle = correuHover ? "#0000EE" : PAL.soft;
+  s.rotate(correuAng);
+  s.translate(R+14,0);
+  if(Math.cos(correuAng)<0){ s.rotate(Math.PI); s.textAlign="right"; } else { s.textAlign="left"; }
+  s.fillText(tC,0,3);
+  s.restore();
+  s.beginPath();
+  s.moveTo(Math.cos(correuAng)*(R+8),Math.sin(correuAng)*(R+8));
+  s.lineTo(Math.cos(correuAng)*(R+12),Math.sin(correuAng)*(R+12));
+  s.stroke();
+  // zona clicable transparent al damunt (el text ocupa de R+14 cap enfora)
+  const elC = document.getElementById("correu");
+  elC.style.width = Math.ceil(s.measureText(tC).width + 6) + "px";
+  elC.style.height = "16px";
+  elC.style.transformOrigin = "0 50%";
+  elC.style.transform = "translate(" + CX + "px," + CY + "px) rotate(" + correuAng + "rad) translate(" + (R+11) + "px,0) translateY(-50%)";
   // anotacions de cantonada
   s.setTransform(DPR,0,0,DPR,0,0);
   if(W >= 620){
@@ -271,6 +296,9 @@ function loop(ts){
 }
 
 window.addEventListener("resize", resize);
+const elCorreu = document.getElementById("correu");
+elCorreu.addEventListener("mouseenter", ()=>{ correuHover = true; drawStatic(); });
+elCorreu.addEventListener("mouseleave", ()=>{ correuHover = false; drawStatic(); });
 resize();
 carregaEstat();
 requestAnimationFrame(loop);
