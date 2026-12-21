@@ -13,9 +13,12 @@ UP=$(awk '{printf "%d", $1/86400}' /proc/uptime)
 AUDIO=$(du -sh /srv/audio 2>/dev/null | cut -f1)
 VIDEO=$(du -sh /srv/video 2>/dev/null | cut -f1)
 XARXA=$(awk '/:/ {gsub(":"," "); if($1 ~ /^(enp|eth|wlp)/){rx+=$2; tx+=$10}} END {printf "%.1f GB",(rx+tx)/1e9}' /proc/net/dev)
+SO=$(. /etc/os-release && echo "$VERSION_ID")
+NEFELE=$(find /srv/gamatzem/nefele -maxdepth 1 -name "*.yaml" 2>/dev/null | wc -l)
 cat > "$OUT.tmp" <<J
 {"load":${LOAD:-0},"temp":${PKG:-0},
 "carrega":"${LOAD}","pch":"${PCH} °C","pkg":"${PKG} °C","nvme":"${NVME} °C",
-"audio":"${AUDIO}B","video":"${VIDEO}B","temps":"${UP} d","xarxa":"${XARXA}"}
+"audio":"${AUDIO}B","video":"${VIDEO}B","temps":"${UP} d","xarxa":"${XARXA}",
+"sistema":"${SO}","nefele":"${NEFELE}"}
 J
 mv "$OUT.tmp" "$OUT"
